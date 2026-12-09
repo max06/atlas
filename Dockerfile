@@ -28,7 +28,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
       -ldflags "-s -w -X github.com/max06/atlas/internal/cli.Version=${VERSION}" \
       -o /out/atlas ./cmd/atlas
 
-FROM --platform=$BUILDPLATFORM alpine:3.24 AS tools
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS tools
 RUN apk add --no-cache curl
 
 # renovate: datasource=github-releases depName=helm/helm
@@ -55,7 +55,7 @@ RUN TARGETARCH=${TARGETARCH} sh /install-tools.sh \
       kustomize=${KUSTOMIZE_VERSION} && \
     TARGETARCH=${TARGETARCH} sh /install-tools-diff.sh dyff=${DYFF_VERSION}
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 # No gnupg, on purpose: SOPS decrypts with age in every use of this image
 # (wrapper, CI, Argo CD plugin). With a gpg binary present, sops tries the PGP
