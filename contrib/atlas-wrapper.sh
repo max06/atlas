@@ -16,8 +16,14 @@
 # A named volume (atlas-cache) keeps charts and helmfile states between runs.
 #
 # Secrets: nothing is decrypted unless --decrypt, --redact or --argocd is
-# given. Only then the wrapper passes the SOPS key: SOPS_AGE_KEY_FILE, mounted
-# read-only. PGP keys (gpg-agent) are not forwarded into the container.
+# given. Only then the wrapper passes the SOPS age key, mounted read-only:
+#   1. SOPS_AGE_KEY_FILE  the key file
+#   2. SOPS_AGE_KEY_CMD   a command that prints the key (e.g. gpg --decrypt of
+#                         an encrypted key file). The wrapper runs it on the
+#                         host, keeps the output in a private file (in /dev/shm
+#                         where it exists) for this one run, and deletes it when
+#                         the container exits.
+# PGP keys (gpg-agent) are not forwarded into the container.
 set -euo pipefail
 
 ATLAS_DEFAULT_TAG="dev"
@@ -93,11 +99,27 @@ for a in "$@"; do
   esac
   prev="$a"
 done
+keyfile=""
 if $decrypt; then
   if [ -n "${SOPS_AGE_KEY_FILE:-}" ] && [ -f "$SOPS_AGE_KEY_FILE" ]; then
     args+=(--volume "$SOPS_AGE_KEY_FILE:/run/atlas/age-key:ro" --env SOPS_AGE_KEY_FILE=/run/atlas/age-key)
+  elif [ -n "${SOPS_AGE_KEY_CMD:-}" ]; then
+    # The plaintext key lives only for this run: in RAM (/dev/shm) where the
+    # system has it, mode 600, removed on exit. A failed or empty command
+    # stops here: a render with --decrypt must not continue without the key.
+    shm=/dev/shm
+    [ -d "$shm" ] && [ -w "$shm" ] || shm="${TMPDIR:-/tmp}"
+    keyfile="$(umask 077 && mktemp "$shm/atlas-age-key.XXXXXX")"
+    trap 'rm -f "$keyfile"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    if ! sh -c "$SOPS_AGE_KEY_CMD" >"$keyfile" || ! [ -s "$keyfile" ]; then
+      echo "atlas: SOPS_AGE_KEY_CMD failed or printed no key" >&2
+      exit 1
+    fi
+    args+=(--volume "$keyfile:/run/atlas/age-key:ro" --env SOPS_AGE_KEY_FILE=/run/atlas/age-key)
   else
-    echo "atlas: --decrypt needs SOPS_AGE_KEY_FILE (age key); PGP keys are not forwarded into the container" >&2
+    echo "atlas: --decrypt needs SOPS_AGE_KEY_FILE or SOPS_AGE_KEY_CMD (age key); PGP keys are not forwarded into the container" >&2
   fi
 fi
 
@@ -115,4 +137,11 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
   fi
 fi
 
-exec docker run "${args[@]}" "$image" "$@"
+# With a key from SOPS_AGE_KEY_CMD the wrapper stays alive to remove the key
+# file after the run; otherwise docker replaces it.
+if [ -z "$keyfile" ]; then
+  exec docker run "${args[@]}" "$image" "$@"
+fi
+rc=0
+docker run "${args[@]}" "$image" "$@" || rc=$?
+exit "$rc"
