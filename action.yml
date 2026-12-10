@@ -282,7 +282,7 @@ runs:
 
     - name: Post the PR comment
       if: always() && inputs.comment == 'true' && steps.review.outputs.body != '' && github.event.pull_request.number != ''
-      uses: marocchino/sticky-pull-request-comment@v3.0.5
+      uses: marocchino/sticky-pull-request-comment@v4.0.0
       with:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         header: ${{ inputs.comment-header }}

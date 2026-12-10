@@ -261,7 +261,7 @@ jobs:
       # ── Post results ───────────────────────────────────────────────────────
       - name: Post PR comment
         if: always() && steps.review.outputs.body
-        uses: marocchino/sticky-pull-request-comment@v3.0.5
+        uses: marocchino/sticky-pull-request-comment@v4.0.0
         with:
           header: atlas-review
           message: ${{ steps.review.outputs.body }}
